@@ -1,0 +1,58 @@
+name: Build Tech
+
+on:
+push:
+workflow_dispatch:
+
+permissions:
+contents: read
+
+jobs:
+build:
+runs-on: ubuntu-latest
+steps:
+- name: Checkout repository
+uses: actions/checkout@v4
+
+  - name: Set up Java 25
+    uses: actions/setup-java@v4
+    with:
+      distribution: temurin
+      java-version: '25'
+      cache: gradle
+  - name: Set up Gradle 9.4.1
+    uses: gradle/actions/setup-gradle@v4
+    with:
+      gradle-version: '9.4.1'
+  - name: Locate project
+    shell: bash
+    run: |
+      set -euo pipefail
+      if [[ -f "$GITHUB_WORKSPACE/build.gradle" ]]; then
+        project_dir="$GITHUB_WORKSPACE"
+      else
+        project_dir=""
+        while IFS= read -r archive; do
+          extract_dir="$RUNNER_TEMP/tech-source-$(basename "$archive" .zip)"
+          mkdir -p "$extract_dir"
+          unzip -q "$archive" -d "$extract_dir"
+          candidate="$(find "$extract_dir" -type f -name build.gradle -print -quit)"
+          if [[ -n "$candidate" ]]; then
+            project_dir="$(dirname "$candidate")"
+            break
+          fi
+        done < <(find "$GITHUB_WORKSPACE" -maxdepth 1 -type f -iname '*.zip' -print)
+        if [[ -z "$project_dir" ]]; then
+          echo 'Не найден build.gradle' >&2
+          exit 1
+        fi
+      fi
+      echo "PROJECT_DIR=$project_dir" >> "$GITHUB_ENV"
+  - name: Build mod
+    run: gradle -p "$PROJECT_DIR" build --no-daemon
+  - name: Upload JAR
+    uses: actions/upload-artifact@v4
+    with:
+      name: tech-mod
+      path: ${{ env.PROJECT_DIR }}/build/libs/*.jar
+      if-no-files-found: error
